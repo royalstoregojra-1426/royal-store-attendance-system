@@ -1287,6 +1287,9 @@ export default function App() {
       {/* =========================================================
           MODAL 3: PRINTABLE QR BADGE
          ========================================================= */}
+      {/* =========================================================
+          MODAL 3: PRINTABLE QR BADGE WITH EMPLOYEE NAME
+         ========================================================= */}
       {selectedQrEmp && (
         <div
           onClick={() => setSelectedQrEmp(null)}
@@ -1294,7 +1297,7 @@ export default function App() {
         >
           <div onClick={(e) => e.stopPropagation()} style={{ backgroundColor: '#fff', padding: '2rem', borderRadius: '1rem', maxWidth: '340px', width: '100%', textAlign: 'center' }}>
             <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#2563eb', letterSpacing: '0.08em' }}>ROYAL STORE STAFF ID</div>
-            <h3 style={{ margin: '0.2rem 0', fontSize: '1.3rem' }}>{selectedQrEmp.name}</h3>
+            <h3 style={{ margin: '0.25rem 0', fontSize: '1.35rem', color: '#0f172a' }}>{selectedQrEmp.name}</h3>
             <p style={{ margin: '0 0 1.2rem 0', fontSize: '0.88rem', color: '#64748b' }}>{selectedQrEmp.role}</p>
             <div style={{ padding: '1rem', border: '2px solid #e2e8f0', borderRadius: '0.75rem', display: 'inline-block' }}>
               <QRCodeCanvas id="emp-qr-canvas" value={selectedQrEmp.qr_code || String(selectedQrEmp.id)} size={200} />
@@ -1302,27 +1305,77 @@ export default function App() {
             <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.75rem' }}>
               Shift: {(selectedQrEmp.shift_start || '09:00').slice(0, 5)} – {(selectedQrEmp.shift_end || '18:00').slice(0, 5)}
             </p>
-            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '1.25rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '1.25rem', flexWrap: 'wrap' }}>
               <button
+                type="button"
                 onClick={() => {
-                  const canvas = document.getElementById('emp-qr-canvas');
+                  const qrCanvas = document.getElementById('emp-qr-canvas');
+                  if (!qrCanvas) return;
+
+                  const badgeCanvas = document.createElement('canvas');
+                  badgeCanvas.width = 420;
+                  badgeCanvas.height = 520;
+                  const ctx = badgeCanvas.getContext('2d');
+
+                  // Card background & border
+                  ctx.fillStyle = '#ffffff';
+                  ctx.fillRect(0, 0, badgeCanvas.width, badgeCanvas.height);
+                  ctx.strokeStyle = '#cbd5e1';
+                  ctx.lineWidth = 6;
+                  ctx.strokeRect(12, 12, badgeCanvas.width - 24, badgeCanvas.height - 24);
+
+                  // Header banner
+                  ctx.fillStyle = '#0f172a';
+                  ctx.fillRect(15, 15, badgeCanvas.width - 30, 74);
+                  ctx.fillStyle = '#ffffff';
+                  ctx.font = 'bold 24px sans-serif';
+                  ctx.textAlign = 'center';
+                  ctx.fillText('ROYAL STORE', badgeCanvas.width / 2, 50);
+                  ctx.fillStyle = '#93c5fd';
+                  ctx.font = '600 14px sans-serif';
+                  ctx.fillText('EMPLOYEE ATTENDANCE QR BADGE', badgeCanvas.width / 2, 74);
+
+                  // Employee Name & Role
+                  ctx.fillStyle = '#0f172a';
+                  ctx.font = 'bold 28px sans-serif';
+                  ctx.fillText(selectedQrEmp.name || 'Employee', badgeCanvas.width / 2, 132);
+
+                  ctx.fillStyle = '#475569';
+                  ctx.font = '600 18px sans-serif';
+                  ctx.fillText(selectedQrEmp.role || 'Staff', badgeCanvas.width / 2, 162);
+
+                  // Centered QR code
+                  const qrSize = 220;
+                  const qrX = (badgeCanvas.width - qrSize) / 2;
+                  const qrY = 185;
+                  ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+
+                  // Shift details at bottom
+                  const shiftText = `Shift: ${(selectedQrEmp.shift_start || '09:00').slice(0, 5)} - ${(selectedQrEmp.shift_end || '18:00').slice(0, 5)}`;
+                  ctx.fillStyle = '#334155';
+                  ctx.font = '600 16px sans-serif';
+                  ctx.fillText(shiftText, badgeCanvas.width / 2, 442);
+
+                  ctx.fillStyle = '#64748b';
+                  ctx.font = '13px sans-serif';
+                  ctx.fillText('Scan at counter QR scanner for In / Break / Out', badgeCanvas.width / 2, 472);
+
                   const a = document.createElement('a');
-                  a.href = canvas.toDataURL('image/png');
-                  a.download = `${selectedQrEmp.name.replace(/\s+/g, '_')}_Badge.png`;
+                  a.href = badgeCanvas.toDataURL('image/png');
+                  a.download = `${(selectedQrEmp.name || 'Employee').replace(/\s+/g, '_')}_QR_Badge.png`;
                   a.click();
                 }}
                 style={{ padding: '0.6rem 1rem', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}
               >
-                Download PNG
+                Download Badge PNG
               </button>
-              <button onClick={() => setSelectedQrEmp(null)} style={{ padding: '0.6rem 1rem', backgroundColor: '#e2e8f0', color: '#1e293b', border: 'none', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}>
+              <button type="button" onClick={() => setSelectedQrEmp(null)} style={{ padding: '0.6rem 1rem', backgroundColor: '#e2e8f0', color: '#1e293b', border: 'none', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}>
                 Close
               </button>
             </div>
           </div>
         </div>
       )}
-
       {/* =========================================================
           MODAL 4: ADMIN MANUAL PUNCH / LEAVE OVERRIDE
          ========================================================= */}
