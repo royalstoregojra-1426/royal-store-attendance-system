@@ -1287,7 +1287,7 @@ export default function App() {
       {/* =========================================================
           MODAL 3: PRINTABLE QR BADGE
          ========================================================= */}
-      {/* =========================================================
+         {/* =========================================================
           MODAL 3: PRINTABLE QR BADGE WITH EMPLOYEE NAME
          ========================================================= */}
       {selectedQrEmp && (
@@ -1312,64 +1312,64 @@ export default function App() {
                   const qrCanvas = document.getElementById('emp-qr-canvas');
                   if (!qrCanvas) return;
 
-                  const badgeCanvas = document.createElement('canvas');
-                  badgeCanvas.width = 420;
-                  badgeCanvas.height = 520;
-                  const ctx = badgeCanvas.getContext('2d');
+                  const cardCanvas = document.createElement('canvas');
+                  cardCanvas.width = 440;
+                  cardCanvas.height = 560;
+                  const ctx = cardCanvas.getContext('2d');
 
-                  // Card background & border
+                  // White card background and outer border
                   ctx.fillStyle = '#ffffff';
-                  ctx.fillRect(0, 0, badgeCanvas.width, badgeCanvas.height);
+                  ctx.fillRect(0, 0, cardCanvas.width, cardCanvas.height);
                   ctx.strokeStyle = '#cbd5e1';
-                  ctx.lineWidth = 6;
-                  ctx.strokeRect(12, 12, badgeCanvas.width - 24, badgeCanvas.height - 24);
+                  ctx.lineWidth = 4;
+                  ctx.strokeRect(10, 10, cardCanvas.width - 20, cardCanvas.height - 20);
 
-                  // Header banner
-                  ctx.fillStyle = '#0f172a';
-                  ctx.fillRect(15, 15, badgeCanvas.width - 30, 74);
-                  ctx.fillStyle = '#ffffff';
-                  ctx.font = 'bold 24px sans-serif';
+                  // Top label
+                  ctx.fillStyle = '#2563eb';
+                  ctx.font = 'bold 15px sans-serif';
                   ctx.textAlign = 'center';
-                  ctx.fillText('ROYAL STORE', badgeCanvas.width / 2, 50);
-                  ctx.fillStyle = '#93c5fd';
-                  ctx.font = '600 14px sans-serif';
-                  ctx.fillText('EMPLOYEE ATTENDANCE QR BADGE', badgeCanvas.width / 2, 74);
+                  ctx.fillText('ROYAL STORE STAFF ID', cardCanvas.width / 2, 52);
 
                   // Employee Name & Role
                   ctx.fillStyle = '#0f172a';
-                  ctx.font = 'bold 28px sans-serif';
-                  ctx.fillText(selectedQrEmp.name || 'Employee', badgeCanvas.width / 2, 132);
-
-                  ctx.fillStyle = '#475569';
-                  ctx.font = '600 18px sans-serif';
-                  ctx.fillText(selectedQrEmp.role || 'Staff', badgeCanvas.width / 2, 162);
-
-                  // Centered QR code
-                  const qrSize = 220;
-                  const qrX = (badgeCanvas.width - qrSize) / 2;
-                  const qrY = 185;
-                  ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-
-                  // Shift details at bottom
-                  const shiftText = `Shift: ${(selectedQrEmp.shift_start || '09:00').slice(0, 5)} - ${(selectedQrEmp.shift_end || '18:00').slice(0, 5)}`;
-                  ctx.fillStyle = '#334155';
-                  ctx.font = '600 16px sans-serif';
-                  ctx.fillText(shiftText, badgeCanvas.width / 2, 442);
+                  ctx.font = 'bold 30px sans-serif';
+                  ctx.fillText(selectedQrEmp.name || 'Employee', cardCanvas.width / 2, 94);
 
                   ctx.fillStyle = '#64748b';
-                  ctx.font = '13px sans-serif';
-                  ctx.fillText('Scan at counter QR scanner for In / Break / Out', badgeCanvas.width / 2, 472);
+                  ctx.font = '500 18px sans-serif';
+                  ctx.fillText(selectedQrEmp.role || 'Staff', cardCanvas.width / 2, 126);
 
-                  const a = document.createElement('a');
-                  a.href = badgeCanvas.toDataURL('image/png');
-                  a.download = `${(selectedQrEmp.name || 'Employee').replace(/\s+/g, '_')}_QR_Badge.png`;
-                  a.click();
+                  // QR code box
+                  const qrSize = 240;
+                  const qrX = (cardCanvas.width - qrSize) / 2;
+                  const qrY = 152;
+                  ctx.strokeStyle = '#e2e8f0';
+                  ctx.lineWidth = 3;
+                  ctx.strokeRect(qrX - 14, qrY - 14, qrSize + 28, qrSize + 28);
+                  ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+
+                  // Shift text below QR code
+                  const shiftStart = (selectedQrEmp.shift_start || '09:00').slice(0, 5);
+                  const shiftEnd = (selectedQrEmp.shift_end || '18:00').slice(0, 5);
+                  ctx.fillStyle = '#64748b';
+                  ctx.font = '500 18px sans-serif';
+                  ctx.fillText(`Shift: ${shiftStart} – ${shiftEnd}`, cardCanvas.width / 2, 452);
+
+                  // Export full card as PNG
+                  const link = document.createElement('a');
+                  link.href = cardCanvas.toDataURL('image/png');
+                  link.download = `${(selectedQrEmp.name || 'Employee').replace(/\s+/g, '_')}_Staff_Card.png`;
+                  link.click();
                 }}
                 style={{ padding: '0.6rem 1rem', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}
               >
-                Download Badge PNG
+                Download PNG
               </button>
-              <button type="button" onClick={() => setSelectedQrEmp(null)} style={{ padding: '0.6rem 1rem', backgroundColor: '#e2e8f0', color: '#1e293b', border: 'none', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}>
+              <button
+                type="button"
+                onClick={() => setSelectedQrEmp(null)}
+                style={{ padding: '0.6rem 1rem', backgroundColor: '#e2e8f0', color: '#1e293b', border: 'none', borderRadius: '0.4rem', fontWeight: '600', cursor: 'pointer' }}
+              >
                 Close
               </button>
             </div>
