@@ -501,6 +501,7 @@ export default function App() {
       showMessage('success', 'Attendance record saved.');
     }
   };
+
   // Admin: Delete an accidental attendance record
   const handleDeleteAttendance = async (log) => {
     const empName = log.employees?.name || 'this employee';
@@ -900,7 +901,7 @@ export default function App() {
               </div>
 
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '760px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '820px' }}>
                   <thead>
                     <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '0.82rem' }}>
                       <th style={{ padding: '0.7rem' }}>Employee</th>
@@ -911,30 +912,50 @@ export default function App() {
                       <th style={{ padding: '0.7rem' }}>Personal/Lunch/Prayer</th>
                       <th style={{ padding: '0.7rem' }}>Net Duty</th>
                       <th style={{ padding: '0.7rem' }}>Status</th>
+                      <th style={{ padding: '0.7rem' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {todayLogs.map((log) => {
-                      const metrics = calculateShiftMetrics(log, todayBreaks);
-                      return (
-                        <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.88rem' }}>
-                          <td style={{ padding: '0.7rem', fontWeight: '600' }}>{log.employees?.name}</td>
-                          <td style={{ padding: '0.7rem', color: '#475569' }}>
-                            {(log.employees?.shift_start || '09:00').slice(0, 5)} – {(log.employees?.shift_end || '18:00').slice(0, 5)}
-                          </td>
-                          <td style={{ padding: '0.7rem' }}>{log.clock_in ? new Date(log.clock_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</td>
-                          <td style={{ padding: '0.7rem' }}>{log.clock_out ? new Date(log.clock_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Working'}</td>
-                          <td style={{ padding: '0.7rem', color: '#2563eb', fontWeight: '500' }}>{formatDurationMs(metrics.shopWorkMs)}</td>
-                          <td style={{ padding: '0.7rem', color: '#d97706', fontWeight: '500' }}>{formatDurationMs(metrics.personalMs)}</td>
-                          <td style={{ padding: '0.7rem', fontWeight: '700' }}>{formatDurationMs(metrics.netDutyMs)}</td>
-                          <td style={{ padding: '0.7rem' }}>
-                            <span style={{ padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '600', backgroundColor: log.status === 'Late' ? '#fee2e2' : '#dcfce7', color: log.status === 'Late' ? '#b91c1c' : '#15803d' }}>
-                              {log.status}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {todayLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.9rem' }}>
+                          No attendance logs recorded for today.
+                        </td>
+                      </tr>
+                    ) : (
+                      todayLogs.map((log) => {
+                        const metrics = calculateShiftMetrics(log, todayBreaks);
+                        return (
+                          <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.88rem' }}>
+                            <td style={{ padding: '0.7rem', fontWeight: '600' }}>{log.employees?.name}</td>
+                            <td style={{ padding: '0.7rem', color: '#475569' }}>
+                              {(log.employees?.shift_start || '09:00').slice(0, 5)} – {(log.employees?.shift_end || '18:00').slice(0, 5)}
+                            </td>
+                            <td style={{ padding: '0.7rem' }}>{log.clock_in ? new Date(log.clock_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</td>
+                            <td style={{ padding: '0.7rem' }}>{log.clock_out ? new Date(log.clock_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Working'}</td>
+                            <td style={{ padding: '0.7rem', color: '#2563eb', fontWeight: '500' }}>{formatDurationMs(metrics.shopWorkMs)}</td>
+                            <td style={{ padding: '0.7rem', color: '#d97706', fontWeight: '500' }}>{formatDurationMs(metrics.personalMs)}</td>
+                            <td style={{ padding: '0.7rem', fontWeight: '700' }}>{formatDurationMs(metrics.netDutyMs)}</td>
+                            <td style={{ padding: '0.7rem' }}>
+                              <span style={{ padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '600', backgroundColor: log.status === 'Late' ? '#fee2e2' : '#dcfce7', color: log.status === 'Late' ? '#b91c1c' : '#15803d' }}>
+                                {log.status}
+                              </span>
+                            </td>
+                            <td style={{ padding: '0.7rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAttendance(log)}
+                                disabled={loading}
+                                style={{ padding: '0.4rem', backgroundColor: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '0.35rem', cursor: 'pointer' }}
+                                title="Delete Attendance Record"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1054,7 +1075,7 @@ export default function App() {
             </div>
 
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '860px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '920px' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '0.8rem' }}>
                     <th style={{ padding: '0.65rem' }}>Date</th>
@@ -1065,6 +1086,7 @@ export default function App() {
                     <th style={{ padding: '0.65rem' }}>Net Duty</th>
                     <th style={{ padding: '0.65rem' }}>Overtime</th>
                     <th style={{ padding: '0.65rem' }}>Status</th>
+                    <th style={{ padding: '0.65rem' }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1085,6 +1107,17 @@ export default function App() {
                           <td style={{ padding: '0.65rem', fontWeight: '700' }}>{formatDurationMs(m.netDutyMs)}</td>
                           <td style={{ padding: '0.65rem', color: '#059669', fontWeight: '600' }}>{formatDurationMs(m.overtimeMs)}</td>
                           <td style={{ padding: '0.65rem' }}>{log.status}</td>
+                          <td style={{ padding: '0.65rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAttendance(log)}
+                              disabled={loading}
+                              style={{ padding: '0.4rem', backgroundColor: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '0.35rem', cursor: 'pointer' }}
+                              title="Delete Attendance Record"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
@@ -1307,9 +1340,6 @@ export default function App() {
       )}
 
       {/* =========================================================
-          MODAL 3: PRINTABLE QR BADGE
-         ========================================================= */}
-         {/* =========================================================
           MODAL 3: PRINTABLE QR BADGE WITH EMPLOYEE NAME
          ========================================================= */}
       {selectedQrEmp && (
@@ -1398,6 +1428,7 @@ export default function App() {
           </div>
         </div>
       )}
+
       {/* =========================================================
           MODAL 4: ADMIN MANUAL PUNCH / LEAVE OVERRIDE
          ========================================================= */}
