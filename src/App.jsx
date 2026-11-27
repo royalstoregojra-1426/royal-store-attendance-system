@@ -501,6 +501,28 @@ export default function App() {
       showMessage('success', 'Attendance record saved.');
     }
   };
+  // Admin: Delete an accidental attendance record
+  const handleDeleteAttendance = async (log) => {
+    const empName = log.employees?.name || 'this employee';
+    if (!window.confirm(`Delete attendance record for ${empName} on ${log.date}?`)) return;
+
+    setLoading(true);
+    const { error } = await supabase
+      .from('attendance')
+      .delete()
+      .eq('id', log.id);
+
+    setLoading(false);
+    if (error) {
+      showMessage('error', 'Failed to delete record: ' + error.message);
+    } else {
+      await fetchTodayData();
+      if (isAdminUnlocked && (activeTab === 'reports' || activeTab === 'dashboard')) {
+        await fetchReportData();
+      }
+      showMessage('success', `Deleted attendance record for ${empName} (${log.date}).`);
+    }
+  };
 
   // Export Detailed CSV Report
   const exportDetailedCsv = () => {
