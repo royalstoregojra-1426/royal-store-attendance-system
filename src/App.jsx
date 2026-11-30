@@ -25,6 +25,15 @@ const DAYS_OF_WEEK = [
   { dow: 0, short: 'Sun', label: 'Sunday' }
 ];
 
+const formatLocalHHMM = (isoString) => {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+};
+
 export default function App() {
   // Navigation & Security State
   const [activeTab, setActiveTab] = useState('kiosk'); // 'kiosk' | 'dashboard' | 'staff' | 'reports' | 'settings'
@@ -39,7 +48,7 @@ export default function App() {
 
   // Core Data State
   const [employees, setEmployees] = useState([]);
-  const [dayShifts, setDayShifts] = useState([]); // all rows from employee_day_shifts
+  const [dayShifts, setDayShifts] = useState([]);
   const [todayLogs, setTodayLogs] = useState([]);
   const [todayBreaks, setTodayBreaks] = useState([]);
   const [reportLogs, setReportLogs] = useState([]);
@@ -47,7 +56,7 @@ export default function App() {
 
   // Desktop Scanner & Kiosk State
   const [qrInput, setQrInput] = useState('');
-  const [activeEmployeeModal, setActiveEmployeeModal] = useState(null); // { employee, attendance, openBreak }
+  const [activeEmployeeModal, setActiveEmployeeModal] = useState(null);
   const [selectedBreakReason, setSelectedBreakReason] = useState('Shop Work');
   const [statusBanner, setStatusBanner] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -78,14 +87,13 @@ export default function App() {
   const [newPinValue, setNewPinValue] = useState('');
   const [confirmPinValue, setConfirmPinValue] = useState('');
 
-  // Admin: Manual Override Modal
+  // Admin: Manual Override / Edit Past Record Modal
   const [overrideModal, setOverrideModal] = useState(null);
 
   const scannerInputRef = useRef(null);
 
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
 
-  // Resolve effective shift (start, end, grace, isDayOff) for an employee on a specific YYYY-MM-DD date
   const getEffectiveShiftForDate = (employee, dateStr) => {
     const fallbackStart = employee?.shift_start || '09:00:00';
     const fallbackEnd = employee?.shift_end || '18:00:00';
@@ -128,7 +136,6 @@ export default function App() {
     };
   };
 
-  // Keep desktop scanner input ready when on Kiosk tab and no modal is open
   useEffect(() => {
     if (
       activeTab === 'kiosk' &&
@@ -145,13 +152,11 @@ export default function App() {
     }
   }, [activeTab, activeEmployeeModal, pendingTab, overrideModal, selectedQrEmp, weeklyShiftModalEmp, statusBanner]);
 
-  // Live Clock Ticker
   useEffect(() => {
     const timer = setInterval(() => setNowTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // Initial Data Load
   useEffect(() => {
     fetchAdminPin();
     fetchEmployees();
@@ -159,7 +164,6 @@ export default function App() {
     fetchTodayData();
   }, []);
 
-  // Fetch Reports when date filter changes
   useEffect(() => {
     if (isAdminUnlocked && (activeTab === 'reports' || activeTab === 'dashboard')) {
       fetchReportData();
@@ -239,7 +243,6 @@ export default function App() {
     }
   };
 
-  // Open Weekly Day-Specific Shift Editor for an Employee
   const openWeeklyShiftEditor = (emp) => {
     const rows = DAYS_OF_WEEK.map((d) => {
       const existing = dayShifts.find(
@@ -294,7 +297,6 @@ export default function App() {
     }
   };
 
-  // Navigation Guard for Protected Admin Tabs
   const handleTabClick = (tabId) => {
     if (tabId === 'kiosk') {
       setActiveTab('kiosk');
@@ -355,7 +357,6 @@ export default function App() {
     }
   };
 
-  // Open Smart Action Modal upon Desktop QR Scanner Read or Employee Tap
   const openEmployeeActionMenu = async (identifier) => {
     const clean = (identifier || '').trim();
     if (!clean) {
@@ -402,7 +403,6 @@ export default function App() {
     });
   };
 
-  // Punctuality Evaluation using that day's effective shift
   const evaluatePunctuality = (employee, dateStr, nowDate) => {
     const dayShift = getEffectiveShiftForDate(employee, dateStr);
     const shiftStart = dayShift.shift_start || '09:00:00';
@@ -415,7 +415,6 @@ export default function App() {
     return nowDate > deadline ? 'Late' : 'Present';
   };
 
-  // Execute Clock In, Break Start, Break End, or Clock Out
   const handleAttendanceAction = async (actionType) => {
     if (!activeEmployeeModal) return;
     const { employee, attendance, openBreak } = activeEmployeeModal;
@@ -488,7 +487,6 @@ export default function App() {
     }
   };
 
-  // Time & Break Calculation Helpers
   const getBreakBreakdownMs = (attendanceId, breaksSource) => {
     const relBreaks = breaksSource.filter((b) => b.attendance_id === attendanceId);
     let shopWorkMs = 0;
@@ -540,7 +538,6 @@ export default function App() {
     return { grossMs, netDutyMs, personalMs: personalBreakMs, shopWorkMs, overtimeMs, dayShift };
   };
 
-  // Admin: Staff CRUD
   const handleAddEmployee = async (e) => {
     e.preventDefault();
     if (!newName.trim()) return;
@@ -609,7 +606,16 @@ export default function App() {
     }
   };
 
-  // Admin: Manual Attendance Override Save
+  const openEditAttendanceModal = (log) => {
+    setOverrideModal({
+      employeeId: log.employee_id,
+      date: log.date,
+      clockInTime: formatLocalHHMM(log.clock_in),
+      clockOutTime: formatLocalHHMM(log.clock_out),
+      status: log.status || 'Present'
+    });
+  };
+
   const handleSaveManualOverride = async (e) => {
     e.preventDefault();
     if (!overrideModal) return;
@@ -632,16 +638,17 @@ export default function App() {
 
     setLoading(false);
     if (error) {
-      showMessage('error', 'Override failed: ' + error.message);
+      showMessage('error', 'Failed to save attendance record: ' + error.message);
     } else {
       setOverrideModal(null);
-      fetchTodayData();
-      if (isAdminUnlocked) fetchReportData();
-      showMessage('success', 'Attendance record saved.');
+      await fetchTodayData();
+      if (isAdminUnlocked && (activeTab === 'reports' || activeTab === 'dashboard')) {
+        await fetchReportData();
+      }
+      showMessage('success', `Attendance timing updated for ${date}.`);
     }
   };
 
-  // Admin: Delete an accidental attendance record
   const handleDeleteAttendance = async (log) => {
     const empName = log.employees?.name || 'this employee';
     if (!window.confirm(`Delete attendance record for ${empName} on ${log.date}?`)) return;
@@ -664,7 +671,6 @@ export default function App() {
     }
   };
 
-  // Export Detailed CSV Report
   const exportDetailedCsv = () => {
     const filtered = reportLogs.filter((l) => reportEmpFilter === 'ALL' || l.employee_id === reportEmpFilter);
     const headers = [
@@ -710,7 +716,6 @@ export default function App() {
     document.body.removeChild(link);
   };
 
-  // KPI Summary Calculations
   const todayStats = useMemo(() => {
     const presentCount = todayLogs.filter((l) => l.status === 'Present' || l.status === 'Late').length;
     const lateCount = todayLogs.filter((l) => l.status === 'Late').length;
@@ -734,7 +739,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Navigation Pills */}
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
             {[
               { id: 'kiosk', label: 'Desktop QR Kiosk', icon: QrCode, locked: false },
@@ -785,7 +789,6 @@ export default function App() {
 
       {/* Main Content Container */}
       <main style={{ maxWidth: '1200px', margin: '0 auto', padding: '1.5rem 1rem' }}>
-        {/* Global Status Toast */}
         {statusBanner && (
           <div
             style={{
@@ -806,7 +809,6 @@ export default function App() {
            ========================================================= */}
         {activeTab === 'kiosk' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.5rem' }}>
-            {/* Left Column: Live Clock & Desktop Scanner Ready Box */}
             <div style={{ backgroundColor: '#ffffff', borderRadius: '1rem', padding: '1.5rem', boxShadow: '0 4px 12px rgba(15,23,42,0.06)', border: '1px solid #e2e8f0' }}>
               <div style={{ textAlign: 'center', paddingBottom: '1.25rem', borderBottom: '1px solid #f1f5f9', marginBottom: '1.25rem' }}>
                 <div style={{ fontSize: '2.25rem', fontWeight: '800', color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
@@ -857,7 +859,6 @@ export default function App() {
                 </form>
               </div>
 
-              {/* Quick Tap Staff Cards (Manual Backup on Desktop) */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
                   <span style={{ fontSize: '0.8rem', fontWeight: '600', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -921,7 +922,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right Column: Live Store Floor Status Board */}
             <div style={{ backgroundColor: '#ffffff', borderRadius: '1rem', padding: '1.5rem', boxShadow: '0 4px 12px rgba(15,23,42,0.06)', border: '1px solid #e2e8f0' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                 <h2 style={{ fontSize: '1.1rem', fontWeight: '700', margin: 0 }}>Today's Live Floor Status</h2>
@@ -1246,7 +1246,7 @@ export default function App() {
             </div>
 
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '920px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '940px' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '0.8rem' }}>
                     <th style={{ padding: '0.65rem' }}>Date</th>
@@ -1285,15 +1285,26 @@ export default function App() {
                           <td style={{ padding: '0.65rem', color: '#059669', fontWeight: '600' }}>{formatDurationMs(m.overtimeMs)}</td>
                           <td style={{ padding: '0.65rem' }}>{log.status}</td>
                           <td style={{ padding: '0.65rem' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAttendance(log)}
-                              disabled={loading}
-                              style={{ padding: '0.4rem', backgroundColor: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '0.35rem', cursor: 'pointer' }}
-                              title="Delete Attendance Record"
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                            <div style={{ display: 'flex', gap: '0.35rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => openEditAttendanceModal(log)}
+                                disabled={loading}
+                                style={{ padding: '0.4rem', backgroundColor: '#dbeafe', color: '#1d4ed8', border: 'none', borderRadius: '0.35rem', cursor: 'pointer' }}
+                                title="Edit In / Out Time"
+                              >
+                                <Edit3 size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAttendance(log)}
+                                disabled={loading}
+                                style={{ padding: '0.4rem', backgroundColor: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '0.35rem', cursor: 'pointer' }}
+                                title="Delete Attendance Record"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1690,7 +1701,7 @@ export default function App() {
       )}
 
       {/* =========================================================
-          MODAL 4: ADMIN MANUAL PUNCH / LEAVE OVERRIDE
+          MODAL 4: ADMIN MANUAL PUNCH / EDIT PAST TIMING MODAL
          ========================================================= */}
       {overrideModal && (
         <div
@@ -1698,7 +1709,7 @@ export default function App() {
           style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 60 }}
         >
           <div onClick={(e) => e.stopPropagation()} style={{ backgroundColor: '#fff', padding: '1.75rem', borderRadius: '1rem', maxWidth: '400px', width: '100%' }}>
-            <h3 style={{ margin: '0 0 1rem 0' }}>Manual Attendance / Leave Entry</h3>
+            <h3 style={{ margin: '0 0 1rem 0' }}>Edit / Manual Attendance Timing</h3>
             <form onSubmit={handleSaveManualOverride} style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '600', marginBottom: '0.25rem' }}>Employee</label>
