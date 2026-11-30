@@ -5,7 +5,7 @@ import {
   Clock, QrCode, Users, Download, CheckCircle, AlertCircle,
   Plus, Save, Trash2, ScanLine, Lock, Unlock, BarChart3, Coffee,
   Briefcase, Utensils, Moon, User, Settings, FileSpreadsheet, LogOut,
-  ShieldCheck, Play, Square, Edit3, Eye, EyeOff
+  ShieldCheck, Play, Square, Edit3, Eye, EyeOff, CalendarDays
 } from 'lucide-react';
 
 const BREAK_REASONS = [
@@ -13,6 +13,16 @@ const BREAK_REASONS = [
   { id: 'Lunch', label: 'Lunch', tag: 'Personal Break', color: '#d97706', bg: '#fef3c7', icon: Utensils },
   { id: 'Prayer', label: 'Prayer', tag: 'Prayer Break', color: '#059669', bg: '#d1fae5', icon: Moon },
   { id: 'Personal Work', label: 'Personal Work', tag: 'Personal Break', color: '#dc2626', bg: '#fee2e2', icon: User }
+];
+
+const DAYS_OF_WEEK = [
+  { dow: 1, short: 'Mon', label: 'Monday' },
+  { dow: 2, short: 'Tue', label: 'Tuesday' },
+  { dow: 3, short: 'Wed', label: 'Wednesday' },
+  { dow: 4, short: 'Thu', label: 'Thursday' },
+  { dow: 5, short: 'Fri', label: 'Friday' },
+  { dow: 6, short: 'Sat', label: 'Saturday' },
+  { dow: 0, short: 'Sun', label: 'Sunday' }
 ];
 
 export default function App() {
@@ -29,6 +39,7 @@ export default function App() {
 
   // Core Data State
   const [employees, setEmployees] = useState([]);
+  const [dayShifts, setDayShifts] = useState([]); // all rows from employee_day_shifts
   const [todayLogs, setTodayLogs] = useState([]);
   const [todayBreaks, setTodayBreaks] = useState([]);
   const [reportLogs, setReportLogs] = useState([]);
@@ -59,6 +70,10 @@ export default function App() {
   const [newGrace, setNewGrace] = useState(15);
   const [selectedQrEmp, setSelectedQrEmp] = useState(null);
 
+  // Admin: Weekly Day-Specific Shift Modal State
+  const [weeklyShiftModalEmp, setWeeklyShiftModalEmp] = useState(null);
+  const [weeklyDraftRows, setWeeklyDraftRows] = useState([]);
+
   // Admin: Change PIN State
   const [newPinValue, setNewPinValue] = useState('');
   const [confirmPinValue, setConfirmPinValue] = useState('');
@@ -70,15 +85,65 @@ export default function App() {
 
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
 
+  // Resolve effective shift (start, end, grace, isDayOff) for an employee on a specific YYYY-MM-DD date
+  const getEffectiveShiftForDate = (employee, dateStr) => {
+    const fallbackStart = employee?.shift_start || '09:00:00';
+    const fallbackEnd = employee?.shift_end || '18:00:00';
+    const fallbackGrace = Number(employee?.grace_minutes ?? 15);
+
+    if (!employee || !dateStr) {
+      return {
+        shift_start: fallbackStart,
+        shift_end: fallbackEnd,
+        grace_minutes: fallbackGrace,
+        is_day_off: false,
+        isCustomDay: false
+      };
+    }
+
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dateObj = new Date(y, (m || 1) - 1, d || 1);
+    const dow = dateObj.getDay();
+
+    const custom = dayShifts.find(
+      (s) => String(s.employee_id) === String(employee.id) && Number(s.day_of_week) === dow
+    );
+
+    if (custom) {
+      return {
+        shift_start: custom.shift_start || fallbackStart,
+        shift_end: custom.shift_end || fallbackEnd,
+        grace_minutes: Number(custom.grace_minutes ?? fallbackGrace),
+        is_day_off: Boolean(custom.is_day_off),
+        isCustomDay: true
+      };
+    }
+
+    return {
+      shift_start: fallbackStart,
+      shift_end: fallbackEnd,
+      grace_minutes: fallbackGrace,
+      is_day_off: false,
+      isCustomDay: false
+    };
+  };
+
   // Keep desktop scanner input ready when on Kiosk tab and no modal is open
   useEffect(() => {
-    if (activeTab === 'kiosk' && !activeEmployeeModal && !pendingTab && !overrideModal && !selectedQrEmp) {
+    if (
+      activeTab === 'kiosk' &&
+      !activeEmployeeModal &&
+      !pendingTab &&
+      !overrideModal &&
+      !selectedQrEmp &&
+      !weeklyShiftModalEmp
+    ) {
       const timer = setTimeout(() => {
         scannerInputRef.current?.focus();
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [activeTab, activeEmployeeModal, pendingTab, overrideModal, selectedQrEmp, statusBanner]);
+  }, [activeTab, activeEmployeeModal, pendingTab, overrideModal, selectedQrEmp, weeklyShiftModalEmp, statusBanner]);
 
   // Live Clock Ticker
   useEffect(() => {
@@ -90,6 +155,7 @@ export default function App() {
   useEffect(() => {
     fetchAdminPin();
     fetchEmployees();
+    fetchDayShifts();
     fetchTodayData();
   }, []);
 
@@ -122,10 +188,17 @@ export default function App() {
     if (!error) setEmployees(data || []);
   };
 
+  const fetchDayShifts = async () => {
+    const { data, error } = await supabase
+      .from('employee_day_shifts')
+      .select('*');
+    if (!error) setDayShifts(data || []);
+  };
+
   const fetchTodayData = async () => {
     const { data: logs } = await supabase
       .from('attendance')
-      .select('*, employees(name, role, shift_start, shift_end, grace_minutes)')
+      .select('*, employees(id, name, role, shift_start, shift_end, grace_minutes)')
       .eq('date', todayStr)
       .order('clock_in', { ascending: true });
 
@@ -147,7 +220,7 @@ export default function App() {
   const fetchReportData = async () => {
     const { data: logs } = await supabase
       .from('attendance')
-      .select('*, employees(name, role, shift_start, shift_end, grace_minutes)')
+      .select('*, employees(id, name, role, shift_start, shift_end, grace_minutes)')
       .gte('date', reportStartDate)
       .lte('date', reportEndDate)
       .order('date', { ascending: false });
@@ -163,6 +236,61 @@ export default function App() {
       setReportBreaks(brks || []);
     } else {
       setReportBreaks([]);
+    }
+  };
+
+  // Open Weekly Day-Specific Shift Editor for an Employee
+  const openWeeklyShiftEditor = (emp) => {
+    const rows = DAYS_OF_WEEK.map((d) => {
+      const existing = dayShifts.find(
+        (s) => String(s.employee_id) === String(emp.id) && Number(s.day_of_week) === d.dow
+      );
+      return {
+        dow: d.dow,
+        label: d.label,
+        short: d.short,
+        shift_start: (existing?.shift_start || emp.shift_start || '09:00:00').slice(0, 5),
+        shift_end: (existing?.shift_end || emp.shift_end || '21:00:00').slice(0, 5),
+        grace_minutes: existing?.grace_minutes ?? emp.grace_minutes ?? 15,
+        is_day_off: Boolean(existing?.is_day_off)
+      };
+    });
+    setWeeklyDraftRows(rows);
+    setWeeklyShiftModalEmp(emp);
+  };
+
+  const handleWeeklyDraftChange = (dow, field, value) => {
+    setWeeklyDraftRows((prev) =>
+      prev.map((row) => (row.dow === dow ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const handleSaveWeeklyShifts = async (e) => {
+    e.preventDefault();
+    if (!weeklyShiftModalEmp) return;
+    setLoading(true);
+
+    const payload = weeklyDraftRows.map((row) => ({
+      employee_id: weeklyShiftModalEmp.id,
+      day_of_week: row.dow,
+      shift_start: `${row.shift_start}:00`,
+      shift_end: `${row.shift_end}:00`,
+      grace_minutes: Number(row.grace_minutes ?? 15),
+      is_day_off: Boolean(row.is_day_off)
+    }));
+
+    const { error } = await supabase
+      .from('employee_day_shifts')
+      .upsert(payload, { onConflict: 'employee_id,day_of_week' });
+
+    setLoading(false);
+    if (error) {
+      showMessage('error', 'Failed to save weekly shifts: ' + error.message);
+    } else {
+      await fetchDayShifts();
+      const empName = weeklyShiftModalEmp.name;
+      setWeeklyShiftModalEmp(null);
+      showMessage('success', `Saved day-by-day shift schedule for ${empName}.`);
     }
   };
 
@@ -262,19 +390,23 @@ export default function App() {
       openBreak = brk || null;
     }
 
+    const todayShift = getEffectiveShiftForDate(emp, todayStr);
+
     setQrInput('');
     setSelectedBreakReason('Shop Work');
     setActiveEmployeeModal({
       employee: emp,
+      todayShift,
       attendance: existingAtt || null,
       openBreak
     });
   };
 
-  // Punctuality Evaluation per Individual Employee Shift
-  const evaluatePunctuality = (employee, nowDate) => {
-    const shiftStart = employee.shift_start || '09:00:00';
-    const grace = Number(employee.grace_minutes ?? 15);
+  // Punctuality Evaluation using that day's effective shift
+  const evaluatePunctuality = (employee, dateStr, nowDate) => {
+    const dayShift = getEffectiveShiftForDate(employee, dateStr);
+    const shiftStart = dayShift.shift_start || '09:00:00';
+    const grace = Number(dayShift.grace_minutes ?? 15);
     const [hours, minutes] = shiftStart.split(':').map(Number);
 
     const deadline = new Date(nowDate);
@@ -293,7 +425,7 @@ export default function App() {
 
     try {
       if (actionType === 'CLOCK_IN') {
-        const status = evaluatePunctuality(employee, now);
+        const status = evaluatePunctuality(employee, todayStr, now);
         const { error } = await supabase.from('attendance').upsert(
           {
             employee_id: employee.id,
@@ -384,7 +516,13 @@ export default function App() {
   };
 
   const calculateShiftMetrics = (log, breaksSource) => {
-    if (!log.clock_in) return { grossMs: 0, netDutyMs: 0, personalMs: 0, shopWorkMs: 0, overtimeMs: 0 };
+    const empObj = log.employees || employees.find((e) => e.id === log.employee_id);
+    const dayShift = getEffectiveShiftForDate(empObj, log.date);
+
+    if (!log.clock_in) {
+      return { grossMs: 0, netDutyMs: 0, personalMs: 0, shopWorkMs: 0, overtimeMs: 0, dayShift };
+    }
+
     const start = new Date(log.clock_in).getTime();
     const end = log.clock_out ? new Date(log.clock_out).getTime() : Date.now();
     const grossMs = Math.max(0, end - start);
@@ -392,14 +530,14 @@ export default function App() {
     const { shopWorkMs, personalBreakMs } = getBreakBreakdownMs(log.id, breaksSource);
     const netDutyMs = Math.max(0, grossMs - personalBreakMs);
 
-    const sStart = (log.employees?.shift_start || '09:00:00').split(':').map(Number);
-    const sEnd = (log.employees?.shift_end || '18:00:00').split(':').map(Number);
-    const scheduledMins = (sEnd[0] * 60 + sEnd[1]) - (sStart[0] * 60 + sStart[1]);
+    const sStart = (dayShift.shift_start || '09:00:00').split(':').map(Number);
+    const sEnd = (dayShift.shift_end || '18:00:00').split(':').map(Number);
+    const scheduledMins = dayShift.is_day_off ? 0 : (sEnd[0] * 60 + sEnd[1]) - (sStart[0] * 60 + sStart[1]);
     const scheduledMs = Math.max(0, scheduledMins * 60000);
 
     const overtimeMs = log.clock_out && scheduledMs > 0 ? Math.max(0, netDutyMs - scheduledMs) : 0;
 
-    return { grossMs, netDutyMs, personalMs: personalBreakMs, shopWorkMs, overtimeMs };
+    return { grossMs, netDutyMs, personalMs: personalBreakMs, shopWorkMs, overtimeMs, dayShift };
   };
 
   // Admin: Staff CRUD
@@ -427,7 +565,7 @@ export default function App() {
       setNewEmail('');
       setNewRole('');
       fetchEmployees();
-      showMessage('success', 'Employee added with custom shift and QR badge.');
+      showMessage('success', 'Employee added with default & day-customizable shift.');
     }
   };
 
@@ -453,7 +591,7 @@ export default function App() {
     if (error) {
       showMessage('error', 'Failed to update employee: ' + error.message);
     } else {
-      showMessage('success', `Updated shift & profile for ${emp.name}.`);
+      showMessage('success', `Updated default shift & profile for ${emp.name}.`);
       fetchTodayData();
     }
   };
@@ -465,6 +603,7 @@ export default function App() {
       showMessage('error', error.message);
     } else {
       fetchEmployees();
+      fetchDayShifts();
       fetchTodayData();
       showMessage('success', `${emp.name} removed.`);
     }
@@ -529,12 +668,15 @@ export default function App() {
   const exportDetailedCsv = () => {
     const filtered = reportLogs.filter((l) => reportEmpFilter === 'ALL' || l.employee_id === reportEmpFilter);
     const headers = [
-      'Date', 'Employee', 'Role', 'Assigned Shift', 'Clock In', 'Clock Out',
+      'Date', 'Employee', 'Role', 'Day Shift', 'Clock In', 'Clock Out',
       'Shop Work Break', 'Personal/Lunch/Prayer Break', 'Net Duty Hours', 'Overtime', 'Status', 'Break Details'
     ];
 
     const rows = filtered.map((log) => {
       const m = calculateShiftMetrics(log, reportBreaks);
+      const shiftLabel = m.dayShift.is_day_off
+        ? 'Day Off'
+        : `${(m.dayShift.shift_start || '09:00').slice(0, 5)}-${(m.dayShift.shift_end || '18:00').slice(0, 5)}`;
       const bList = reportBreaks
         .filter((b) => b.attendance_id === log.id)
         .map((b) => `${b.reason} (${new Date(b.break_start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}-${b.break_end ? new Date(b.break_end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Active'})`)
@@ -544,7 +686,7 @@ export default function App() {
         log.date,
         log.employees?.name || '',
         log.employees?.role || '',
-        `${(log.employees?.shift_start || '09:00').slice(0, 5)}-${(log.employees?.shift_end || '18:00').slice(0, 5)}`,
+        shiftLabel,
         log.clock_in ? new Date(log.clock_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-',
         log.clock_out ? new Date(log.clock_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-',
         formatDurationMs(m.shopWorkMs),
@@ -733,9 +875,11 @@ export default function App() {
                   {employees.map((emp) => {
                     const log = todayLogs.find((l) => l.employee_id === emp.id);
                     const activeBrk = log ? todayBreaks.find((b) => b.attendance_id === log.id && !b.break_end) : null;
-                    let badgeText = 'Not In';
-                    let badgeBg = '#f1f5f9';
-                    let badgeColor = '#64748b';
+                    const todayShift = getEffectiveShiftForDate(emp, todayStr);
+
+                    let badgeText = todayShift.is_day_off ? 'Day Off' : 'Not In';
+                    let badgeBg = todayShift.is_day_off ? '#fef2f2' : '#f1f5f9';
+                    let badgeColor = todayShift.is_day_off ? '#b91c1c' : '#64748b';
 
                     if (log?.clock_out) {
                       badgeText = 'Shift Done';
@@ -762,7 +906,11 @@ export default function App() {
                         }}
                       >
                         <div style={{ fontWeight: '700', fontSize: '0.9rem', color: '#0f172a', marginBottom: '0.15rem' }}>{emp.name}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '0.4rem' }}>{emp.role}</div>
+                        <div style={{ fontSize: '0.73rem', color: '#64748b', marginBottom: '0.35rem' }}>
+                          {todayShift.is_day_off
+                            ? 'Day Off'
+                            : `${todayShift.shift_start.slice(0, 5)}–${todayShift.shift_end.slice(0, 5)}`}
+                        </div>
                         <span style={{ display: 'inline-block', padding: '0.15rem 0.5rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: '600', backgroundColor: badgeBg, color: badgeColor }}>
                           {badgeText}
                         </span>
@@ -787,7 +935,7 @@ export default function App() {
                   <thead>
                     <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '0.8rem' }}>
                       <th style={{ padding: '0.6rem' }}>Staff</th>
-                      <th style={{ padding: '0.6rem' }}>Shift</th>
+                      <th style={{ padding: '0.6rem' }}>Today Shift</th>
                       <th style={{ padding: '0.6rem' }}>In / Out</th>
                       <th style={{ padding: '0.6rem' }}>Breaks</th>
                       <th style={{ padding: '0.6rem' }}>Status</th>
@@ -804,6 +952,7 @@ export default function App() {
                       todayLogs.map((log) => {
                         const activeBrk = todayBreaks.find((b) => b.attendance_id === log.id && !b.break_end);
                         const brkInfo = getBreakBreakdownMs(log.id, todayBreaks);
+                        const metrics = calculateShiftMetrics(log, todayBreaks);
                         return (
                           <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.88rem' }}>
                             <td style={{ padding: '0.65rem' }}>
@@ -811,7 +960,9 @@ export default function App() {
                               <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{log.employees?.role}</div>
                             </td>
                             <td style={{ padding: '0.65rem', fontSize: '0.8rem', color: '#475569' }}>
-                              {(log.employees?.shift_start || '09:00').slice(0, 5)}–{(log.employees?.shift_end || '18:00').slice(0, 5)}
+                              {metrics.dayShift.is_day_off
+                                ? 'Day Off'
+                                : `${metrics.dayShift.shift_start.slice(0, 5)}–${metrics.dayShift.shift_end.slice(0, 5)}`}
                             </td>
                             <td style={{ padding: '0.65rem', fontSize: '0.82rem' }}>
                               <div>In: <strong>{log.clock_in ? new Date(log.clock_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</strong></div>
@@ -905,7 +1056,7 @@ export default function App() {
                   <thead>
                     <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '0.82rem' }}>
                       <th style={{ padding: '0.7rem' }}>Employee</th>
-                      <th style={{ padding: '0.7rem' }}>Assigned Shift</th>
+                      <th style={{ padding: '0.7rem' }}>Today Shift</th>
                       <th style={{ padding: '0.7rem' }}>Clock In</th>
                       <th style={{ padding: '0.7rem' }}>Clock Out</th>
                       <th style={{ padding: '0.7rem' }}>Shop Work Break</th>
@@ -929,7 +1080,9 @@ export default function App() {
                           <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.88rem' }}>
                             <td style={{ padding: '0.7rem', fontWeight: '600' }}>{log.employees?.name}</td>
                             <td style={{ padding: '0.7rem', color: '#475569' }}>
-                              {(log.employees?.shift_start || '09:00').slice(0, 5)} – {(log.employees?.shift_end || '18:00').slice(0, 5)}
+                              {metrics.dayShift.is_day_off
+                                ? 'Day Off'
+                                : `${metrics.dayShift.shift_start.slice(0, 5)} – ${metrics.dayShift.shift_end.slice(0, 5)}`}
                             </td>
                             <td style={{ padding: '0.7rem' }}>{log.clock_in ? new Date(log.clock_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</td>
                             <td style={{ padding: '0.7rem' }}>{log.clock_out ? new Date(log.clock_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Working'}</td>
@@ -969,7 +1122,10 @@ export default function App() {
         {activeTab === 'staff' && isAdminUnlocked && (
           <div>
             <div style={{ backgroundColor: '#fff', padding: '1.5rem', borderRadius: '1rem', border: '1px solid #e2e8f0', marginBottom: '1.5rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '1rem' }}>Onboard New Employee & Assign Custom Shift</h2>
+              <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '0.35rem' }}>Onboard New Employee & Set Default Shift</h2>
+              <p style={{ fontSize: '0.82rem', color: '#64748b', marginTop: 0, marginBottom: '1rem' }}>
+                Sets the fallback shift; click <strong>Weekly Shifts</strong> on any employee below to set different timings for each day of the week.
+              </p>
               <form onSubmit={handleAddEmployee} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.85rem', alignItems: 'end' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', color: '#475569', marginBottom: '0.25rem' }}>Full Name *</label>
@@ -984,11 +1140,11 @@ export default function App() {
                   <input type="text" placeholder="e.g. Cashier" value={newRole} onChange={(e) => setNewRole(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', color: '#475569', marginBottom: '0.25rem' }}>Shift Start</label>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', color: '#475569', marginBottom: '0.25rem' }}>Default Start</label>
                   <input type="time" value={newShiftStart} onChange={(e) => setNewShiftStart(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', color: '#475569', marginBottom: '0.25rem' }}>Shift End</label>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', color: '#475569', marginBottom: '0.25rem' }}>Default End</label>
                   <input type="time" value={newShiftEnd} onChange={(e) => setNewShiftEnd(e.target.value)} style={{ width: '100%', padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
                 </div>
                 <div>
@@ -1002,48 +1158,63 @@ export default function App() {
             </div>
 
             <div style={{ backgroundColor: '#fff', padding: '1.5rem', borderRadius: '1rem', border: '1px solid #e2e8f0' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '1rem' }}>Individual Employee Shifts & QR Badges</h2>
+              <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '1rem' }}>Employee Shifts, Day Schedules & QR Badges</h2>
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '820px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '880px' }}>
                   <thead>
                     <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '0.82rem' }}>
                       <th style={{ padding: '0.65rem' }}>Name</th>
                       <th style={{ padding: '0.65rem' }}>Role</th>
-                      <th style={{ padding: '0.65rem' }}>Shift Start</th>
-                      <th style={{ padding: '0.65rem' }}>Shift End</th>
+                      <th style={{ padding: '0.65rem' }}>Default Start</th>
+                      <th style={{ padding: '0.65rem' }}>Default End</th>
                       <th style={{ padding: '0.65rem' }}>Grace (m)</th>
                       <th style={{ padding: '0.65rem' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {employees.map((emp) => (
-                      <tr key={emp.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.9rem' }}>
-                        <td style={{ padding: '0.65rem', fontWeight: '600' }}>{emp.name}</td>
-                        <td style={{ padding: '0.65rem' }}>
-                          <input type="text" value={emp.role || ''} onChange={(e) => handleEditEmployeeField(emp.id, 'role', e.target.value)} style={{ width: '115px', padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
-                        </td>
-                        <td style={{ padding: '0.65rem' }}>
-                          <input type="time" value={(emp.shift_start || '09:00:00').slice(0, 5)} onChange={(e) => handleEditEmployeeField(emp.id, 'shift_start', `${e.target.value}:00`)} style={{ padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
-                        </td>
-                        <td style={{ padding: '0.65rem' }}>
-                          <input type="time" value={(emp.shift_end || '18:00:00').slice(0, 5)} onChange={(e) => handleEditEmployeeField(emp.id, 'shift_end', `${e.target.value}:00`)} style={{ padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
-                        </td>
-                        <td style={{ padding: '0.65rem' }}>
-                          <input type="number" value={emp.grace_minutes ?? 15} onChange={(e) => handleEditEmployeeField(emp.id, 'grace_minutes', e.target.value)} style={{ width: '60px', padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
-                        </td>
-                        <td style={{ padding: '0.65rem', display: 'flex', gap: '0.4rem' }}>
-                          <button onClick={() => handleSaveEmployee(emp)} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', padding: '0.45rem 0.7rem', backgroundColor: '#16a34a', color: '#fff', border: 'none', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}>
-                            <Save size={14} /> Save
-                          </button>
-                          <button onClick={() => setSelectedQrEmp(emp)} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', padding: '0.45rem 0.7rem', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}>
-                            <QrCode size={14} /> Badge
-                          </button>
-                          <button onClick={() => handleDeleteEmployee(emp)} style={{ padding: '0.45rem', backgroundColor: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '0.35rem', cursor: 'pointer' }} title="Delete">
-                            <Trash2 size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {employees.map((emp) => {
+                      const customCount = dayShifts.filter((s) => String(s.employee_id) === String(emp.id)).length;
+                      return (
+                        <tr key={emp.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.9rem' }}>
+                          <td style={{ padding: '0.65rem', fontWeight: '600' }}>{emp.name}</td>
+                          <td style={{ padding: '0.65rem' }}>
+                            <input type="text" value={emp.role || ''} onChange={(e) => handleEditEmployeeField(emp.id, 'role', e.target.value)} style={{ width: '115px', padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            <input type="time" value={(emp.shift_start || '09:00:00').slice(0, 5)} onChange={(e) => handleEditEmployeeField(emp.id, 'shift_start', `${e.target.value}:00`)} style={{ padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            <input type="time" value={(emp.shift_end || '18:00:00').slice(0, 5)} onChange={(e) => handleEditEmployeeField(emp.id, 'shift_end', `${e.target.value}:00`)} style={{ padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            <input type="number" value={emp.grace_minutes ?? 15} onChange={(e) => handleEditEmployeeField(emp.id, 'grace_minutes', e.target.value)} style={{ width: '60px', padding: '0.4rem', borderRadius: '0.3rem', border: '1px solid #cbd5e1' }} />
+                          </td>
+                          <td style={{ padding: '0.65rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => openWeeklyShiftEditor(emp)}
+                              style={{
+                                display: 'flex', alignItems: 'center', gap: '0.25rem', padding: '0.45rem 0.7rem',
+                                backgroundColor: customCount > 0 ? '#0f172a' : '#e0f2fe',
+                                color: customCount > 0 ? '#ffffff' : '#0369a1',
+                                border: 'none', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600'
+                              }}
+                            >
+                              <CalendarDays size={14} /> Weekly Shifts{customCount > 0 ? ` (${customCount})` : ''}
+                            </button>
+                            <button onClick={() => handleSaveEmployee(emp)} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', padding: '0.45rem 0.7rem', backgroundColor: '#16a34a', color: '#fff', border: 'none', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}>
+                              <Save size={14} /> Save
+                            </button>
+                            <button onClick={() => setSelectedQrEmp(emp)} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', padding: '0.45rem 0.7rem', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}>
+                              <QrCode size={14} /> Badge
+                            </button>
+                            <button onClick={() => handleDeleteEmployee(emp)} style={{ padding: '0.45rem', backgroundColor: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '0.35rem', cursor: 'pointer' }} title="Delete">
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1080,6 +1251,7 @@ export default function App() {
                   <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '0.8rem' }}>
                     <th style={{ padding: '0.65rem' }}>Date</th>
                     <th style={{ padding: '0.65rem' }}>Employee</th>
+                    <th style={{ padding: '0.65rem' }}>Day Shift</th>
                     <th style={{ padding: '0.65rem' }}>In / Out</th>
                     <th style={{ padding: '0.65rem' }}>Shop Work Break</th>
                     <th style={{ padding: '0.65rem' }}>Lunch/Prayer/Personal</th>
@@ -1098,6 +1270,11 @@ export default function App() {
                         <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.86rem' }}>
                           <td style={{ padding: '0.65rem', fontWeight: '500' }}>{log.date}</td>
                           <td style={{ padding: '0.65rem', fontWeight: '600' }}>{log.employees?.name}</td>
+                          <td style={{ padding: '0.65rem', color: '#475569' }}>
+                            {m.dayShift.is_day_off
+                              ? 'Day Off'
+                              : `${(m.dayShift.shift_start || '09:00').slice(0, 5)}–${(m.dayShift.shift_end || '18:00').slice(0, 5)}`}
+                          </td>
                           <td style={{ padding: '0.65rem' }}>
                             {log.clock_in ? new Date(log.clock_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'} →{' '}
                             {log.clock_out ? new Date(log.clock_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}
@@ -1171,6 +1348,92 @@ export default function App() {
       </main>
 
       {/* =========================================================
+          MODAL 0: DAY-BY-DAY WEEKLY SHIFT SCHEDULE EDITOR
+         ========================================================= */}
+      {weeklyShiftModalEmp && (
+        <div
+          onClick={() => setWeeklyShiftModalEmp(null)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 60 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ backgroundColor: '#fff', padding: '1.75rem', borderRadius: '1rem', maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 15px 30px rgba(0,0,0,0.25)' }}
+          >
+            <h3 style={{ margin: '0 0 0.25rem 0', fontSize: '1.2rem' }}>Day-by-Day Shifts — {weeklyShiftModalEmp.name}</h3>
+            <p style={{ margin: '0 0 1.15rem 0', fontSize: '0.83rem', color: '#64748b' }}>
+              Set custom start/end times or mark a day as Day Off for each day of the week.
+            </p>
+
+            <form onSubmit={handleSaveWeeklyShifts}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '1.25rem' }}>
+                {weeklyDraftRows.map((row) => (
+                  <div
+                    key={row.dow}
+                    style={{
+                      display: 'grid', gridTemplateColumns: '95px 1fr 1fr 75px 90px', gap: '0.5rem', alignItems: 'center',
+                      padding: '0.55rem 0.65rem', borderRadius: '0.5rem',
+                      backgroundColor: row.is_day_off ? '#fef2f2' : '#f8fafc', border: '1px solid #e2e8f0'
+                    }}
+                  >
+                    <div style={{ fontWeight: '700', fontSize: '0.88rem' }}>{row.label}</div>
+                    <input
+                      type="time"
+                      disabled={row.is_day_off}
+                      value={row.shift_start}
+                      onChange={(e) => handleWeeklyDraftChange(row.dow, 'shift_start', e.target.value)}
+                      style={{ padding: '0.4rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}
+                    />
+                    <input
+                      type="time"
+                      disabled={row.is_day_off}
+                      value={row.shift_end}
+                      onChange={(e) => handleWeeklyDraftChange(row.dow, 'shift_end', e.target.value)}
+                      style={{ padding: '0.4rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="120"
+                      disabled={row.is_day_off}
+                      value={row.grace_minutes}
+                      onChange={(e) => handleWeeklyDraftChange(row.dow, 'grace_minutes', e.target.value)}
+                      title="Grace minutes"
+                      style={{ padding: '0.4rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}
+                    />
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem', fontWeight: '600', color: row.is_day_off ? '#dc2626' : '#475569', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={row.is_day_off}
+                        onChange={(e) => handleWeeklyDraftChange(row.dow, 'is_day_off', e.target.checked)}
+                      />
+                      Day Off
+                    </label>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setWeeklyShiftModalEmp(null)}
+                  style={{ padding: '0.6rem 1.1rem', backgroundColor: '#e2e8f0', color: '#1e293b', border: 'none', borderRadius: '0.45rem', fontWeight: '600', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  style={{ padding: '0.6rem 1.25rem', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.45rem', fontWeight: '700', cursor: 'pointer' }}
+                >
+                  Save Weekly Schedule
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================
           MODAL 1: ADMIN PASSWORD UNLOCK PROMPT
          ========================================================= */}
       {pendingTab && !isAdminUnlocked && (
@@ -1230,7 +1493,10 @@ export default function App() {
             <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.85rem', marginBottom: '1rem' }}>
               <h3 style={{ margin: '0 0 0.2rem 0', fontSize: '1.25rem' }}>{activeEmployeeModal.employee.name}</h3>
               <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                {activeEmployeeModal.employee.role} • Shift {(activeEmployeeModal.employee.shift_start || '09:00').slice(0, 5)} – {(activeEmployeeModal.employee.shift_end || '18:00').slice(0, 5)}
+                {activeEmployeeModal.employee.role} • Today Shift:{' '}
+                {activeEmployeeModal.todayShift?.is_day_off
+                  ? 'Day Off'
+                  : `${(activeEmployeeModal.todayShift?.shift_start || '09:00').slice(0, 5)} – ${(activeEmployeeModal.todayShift?.shift_end || '18:00').slice(0, 5)}`}
               </div>
             </div>
 
@@ -1355,7 +1621,7 @@ export default function App() {
               <QRCodeCanvas id="emp-qr-canvas" value={selectedQrEmp.qr_code || String(selectedQrEmp.id)} size={200} />
             </div>
             <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.75rem' }}>
-              Shift: {(selectedQrEmp.shift_start || '09:00').slice(0, 5)} – {(selectedQrEmp.shift_end || '18:00').slice(0, 5)}
+              Default Shift: {(selectedQrEmp.shift_start || '09:00').slice(0, 5)} – {(selectedQrEmp.shift_end || '18:00').slice(0, 5)}
             </p>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '1.25rem', flexWrap: 'wrap' }}>
               <button
@@ -1369,20 +1635,17 @@ export default function App() {
                   cardCanvas.height = 560;
                   const ctx = cardCanvas.getContext('2d');
 
-                  // White card background and outer border
                   ctx.fillStyle = '#ffffff';
                   ctx.fillRect(0, 0, cardCanvas.width, cardCanvas.height);
                   ctx.strokeStyle = '#cbd5e1';
                   ctx.lineWidth = 4;
                   ctx.strokeRect(10, 10, cardCanvas.width - 20, cardCanvas.height - 20);
 
-                  // Top label
                   ctx.fillStyle = '#2563eb';
                   ctx.font = 'bold 15px sans-serif';
                   ctx.textAlign = 'center';
                   ctx.fillText('ROYAL STORE STAFF ID', cardCanvas.width / 2, 52);
 
-                  // Employee Name & Role
                   ctx.fillStyle = '#0f172a';
                   ctx.font = 'bold 30px sans-serif';
                   ctx.fillText(selectedQrEmp.name || 'Employee', cardCanvas.width / 2, 94);
@@ -1391,7 +1654,6 @@ export default function App() {
                   ctx.font = '500 18px sans-serif';
                   ctx.fillText(selectedQrEmp.role || 'Staff', cardCanvas.width / 2, 126);
 
-                  // QR code box
                   const qrSize = 240;
                   const qrX = (cardCanvas.width - qrSize) / 2;
                   const qrY = 152;
@@ -1400,14 +1662,12 @@ export default function App() {
                   ctx.strokeRect(qrX - 14, qrY - 14, qrSize + 28, qrSize + 28);
                   ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
 
-                  // Shift text below QR code
                   const shiftStart = (selectedQrEmp.shift_start || '09:00').slice(0, 5);
                   const shiftEnd = (selectedQrEmp.shift_end || '18:00').slice(0, 5);
                   ctx.fillStyle = '#64748b';
                   ctx.font = '500 18px sans-serif';
-                  ctx.fillText(`Shift: ${shiftStart} – ${shiftEnd}`, cardCanvas.width / 2, 452);
+                  ctx.fillText(`Default Shift: ${shiftStart} – ${shiftEnd}`, cardCanvas.width / 2, 452);
 
-                  // Export full card as PNG
                   const link = document.createElement('a');
                   link.href = cardCanvas.toDataURL('image/png');
                   link.download = `${(selectedQrEmp.name || 'Employee').replace(/\s+/g, '_')}_Staff_Card.png`;
